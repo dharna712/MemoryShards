@@ -48,18 +48,23 @@ def build_distance_matrix(records, geo_scale_km, time_scale_hours):
     matrix = np.zeros((n, n))
     for i in range(n):
         for j in range(i + 1, n):
-            geo_dist = haversine_km(
-                (records[i]["lat"], records[i]["lon"]),
-                (records[j]["lat"], records[j]["lon"]),
-            )
             time_dist = abs((records[i]["timestamp"] - records[j]["timestamp"]).total_seconds()) / 3600
-            combined = sqrt((geo_dist / geo_scale_km) ** 2 + (time_dist / time_scale_hours) ** 2)
+            if records[i].get("lat") is None or records[j].get("lat") is None:
+                # time-only fallback: most shared photos keep the capture time but lose GPS
+                combined = time_dist / time_scale_hours
+            else:
+                geo_dist = haversine_km(
+                    (records[i]["lat"], records[i]["lon"]),
+                    (records[j]["lat"], records[j]["lon"]),
+                )
+                combined = sqrt((geo_dist / geo_scale_km) ** 2 + (time_dist / time_scale_hours) ** 2)
             matrix[i, j] = matrix[j, i] = combined
     return matrix
 
 
 def cluster_events(records, geo_scale_km=1.0, time_scale_hours=3.0, min_samples=2):
-    """records: list of {'timestamp': datetime, 'lat': float, 'lon': float, ...}.
+    """records: list of {'timestamp': datetime, 'lat': float|None, 'lon': float|None, ...}.
+    A pair where either photo has no GPS is compared on time alone.
     Adds a 'cluster' key (-1 = not part of any multi-photo event)."""
     if len(records) < 2:
         for r in records:

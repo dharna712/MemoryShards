@@ -52,14 +52,13 @@ def build_timeline(photos_dir, caption=True, online_places=False):
         except Exception:
             skipped.append({"filename": path.name, "reason": "couldn't read photo (corrupt or unsupported file)"})
             continue
-        has_time, has_gps = bool(meta["timestamp"]), meta["lat"] is not None
-        if has_time and has_gps:
+        if meta["timestamp"]:  # GPS is optional: time-only photos are clustered on time alone
             records.append(meta)
         else:
             undated.append(meta)
 
     if undated:
-        print(f"[fusion] {len(undated)}/{len(photo_paths)} photos had no usable EXIF timestamp/GPS — kept as undated events")
+        print(f"[fusion] {len(undated)}/{len(photo_paths)} photos had no usable EXIF timestamp — kept as undated events")
     if skipped:
         print(f"[fusion] skipped {len(skipped)}/{len(photo_paths)} unreadable photos")
 
@@ -82,14 +81,15 @@ def build_timeline(photos_dir, caption=True, online_places=False):
     timeline = []
     for cluster_id, items in events_by_cluster.items():
         items = sorted(items, key=lambda r: r["timestamp"])
-        lat = sum(r["lat"] for r in items) / len(items)
-        lon = sum(r["lon"] for r in items) / len(items)
+        geo = [r for r in items if r["lat"] is not None]
+        lat = sum(r["lat"] for r in geo) / len(geo) if geo else None
+        lon = sum(r["lon"] for r in geo) / len(geo) if geo else None
         event_caption = None
         if caption:
             event_caption = caption_event([r["path"] for r in items])
         timeline.append({
             "start_time": items[0]["timestamp"],
-            "place": place_label(lat, lon, online_places),
+            "place": place_label(lat, lon, online_places) if lat is not None else "Unknown location",
             "lat": lat,
             "lon": lon,
             "caption": event_caption,

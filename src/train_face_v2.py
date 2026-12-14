@@ -158,6 +158,7 @@ def main():
     ap.add_argument("--degrade-p", type=float, default=0.5)
     ap.add_argument("--mix", default="")
     ap.add_argument("--out", default="checkpoints/face_embedding_v2.pt")
+    ap.add_argument("--seed", type=int, default=3)
     args = ap.parse_args()
 
     global DEGRADE_P
@@ -165,8 +166,8 @@ def main():
     if args.mix:
         MIX.clear()
         MIX.update({k: float(v) for k, v in (kv.split('=') for kv in args.mix.split(','))})
-    random.seed(3)
-    torch.manual_seed(3)
+    random.seed(args.seed)
+    torch.manual_seed(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     mtcnn = MTCNN(image_size=160, margin=14, device=device, post_process=False)
     celeba, agedb, kids, old, ylfw = load_sources(mtcnn)

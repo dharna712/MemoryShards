@@ -29,7 +29,7 @@ from urllib.parse import urlparse
 import requests
 
 API_URL = "https://commons.wikimedia.org/w/api.php"
-HEADERS = {"User-Agent": "MemoryShardsResearch/1.0 (student project; contact: nightfuryharsh@gmail.com)"}
+HEADERS = {"User-Agent": "MemoryShardsResearch/1.0 (student project; https://github.com/dharna712/MemoryShards)"}
 
 # diverse topics so events don't all look alike once we get to clustering/captioning
 SEARCH_TERMS = [

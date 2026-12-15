@@ -1,5 +1,5 @@
 """
-Exports a reconstructed timeline as an animated MP4.
+Exports a reconstructed timeline as an MP4 slideshow video.
 
 Input is the list that build_timeline.build_timeline() returns. For every event
 the video shows its photos in turn with a slow Ken Burns zoom/pan, an overlay

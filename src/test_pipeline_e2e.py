@@ -175,6 +175,33 @@ def main():
           sum(e["photo_count"] for e in body["events"]) == len(mixed),
           f"{len(body.get('events', []))} events, {len(und)} undated, skipped {len(body.get('skipped', []))}")
 
+    # ---- 5. video export endpoint
+    def post_video(files):
+        return requests.post(f"{API}/api/video", files=[("photos", (n, b, "image/jpeg")) for n, b in files], timeout=900)
+
+    r = requests.post(f"{API}/api/video", timeout=30)
+    check("video: no files -> 400", r.status_code == 400 and "error" in r.json())
+    r = post_video([("junk.jpg", b"not an image")])
+    check("video: only unreadable files -> 422 with message", r.status_code == 422 and "error" in r.json())
+    r = post_video([(f"p{i}.jpg", b"x") for i in range(41)])
+    check("video: 41 photos -> 413", r.status_code == 413)
+    t0 = time.time()
+    r = post_video(mixed)
+    ok = r.status_code == 200 and r.headers.get("Content-Type", "").startswith("video/mp4") and r.content[4:8] == b"ftyp"
+    dur = None
+    if ok:
+        import subprocess, tempfile
+        with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as fh:
+            fh.write(r.content)
+        try:
+            out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=width,height",
+                                  "-of", "csv=p=0", fh.name], capture_output=True, text=True).stdout.split()
+            dur = float(out[-1]); ok = ok and "1280,720" in out[0] and dur > 0
+        finally:
+            os.unlink(fh.name)
+    check("video: dated + undated photos -> playable 1280x720 MP4", ok,
+          f"HTTP {r.status_code}, {len(r.content) / 1e6:.1f} MB, {dur} s, {time.time() - t0:.0f}s")
+
     # ---- summary
     bad = [n for n, ok, _ in results if not ok]
     print(f"\n{len(results) - len(bad)}/{len(results)} passed")

@@ -96,6 +96,14 @@
       <div class="geo-map-hint mono">Click a pin to zoom in &middot; drag to pan</div>
     </div>
     <div class="tl" id="demoResults"></div>
+    <div class="video-export" id="videoExport" hidden>
+      <div class="live-demo-controls">
+        <button class="ghost-btn" id="btnVideo" type="button">Export timeline as video (MP4)</button>
+        <span class="demo-filecount mono" id="videoStatus"></span>
+      </div>
+      <video id="videoPlayer" controls playsinline hidden style="width:100%;max-width:960px;margin-top:14px;border-radius:12px;background:#000"></video>
+      <a class="mono" id="videoDownload" download="memoryshards_timeline.mp4" hidden style="display:inline-block;margin-top:8px">Download MP4</a>
+    </div>
     <p class="sample-credits mono" id="sampleCredits" hidden></p>
     <p class="demo-empty mono" id="demoEmpty">No results yet — add photos above and hit Reconstruct.</p>
   </section>
@@ -141,6 +149,51 @@
     const progressText = document.getElementById('demoProgressText');
     const skipNote = document.getElementById('demoSkipNote');
     const results = document.getElementById('demoResults');
+    const videoExport = document.getElementById('videoExport');
+    const btnVideo = document.getElementById('btnVideo');
+    const videoStatus = document.getElementById('videoStatus');
+    const videoPlayer = document.getElementById('videoPlayer');
+    const videoDownload = document.getElementById('videoDownload');
+    let videoUrl = null;
+
+    function resetVideo() {
+      videoExport.hidden = true;
+      videoPlayer.hidden = true; videoDownload.hidden = true;
+      videoPlayer.removeAttribute('src'); videoPlayer.load();
+      if (videoUrl) { URL.revokeObjectURL(videoUrl); videoUrl = null; }
+      videoStatus.textContent = ''; btnVideo.disabled = false;
+    }
+
+    btnVideo.addEventListener('click', async () => {
+      if (!selectedFiles.length) return;
+      const fd = new FormData();
+      for (const file of selectedFiles) fd.append('photos', file);
+      if (onlinePlaces.checked) fd.append('online_places', '1');
+      btnVideo.disabled = true;
+      videoPlayer.hidden = true; videoDownload.hidden = true;
+      const t0 = performance.now();
+      videoStatus.textContent = 'Rendering video… this takes 1–2 minutes on a CPU.';
+      try {
+        const res = await fetch(API_BASE + '/api/video', { method: 'POST', body: fd });
+        if (!res.ok) {
+          let msg = `HTTP ${res.status}`;
+          try { msg = (await res.json()).error || msg; } catch (_) {}
+          videoStatus.textContent = 'Video export failed: ' + msg;
+          return;
+        }
+        const blob = await res.blob();
+        if (videoUrl) URL.revokeObjectURL(videoUrl);
+        videoUrl = URL.createObjectURL(blob);
+        videoPlayer.src = videoUrl; videoPlayer.hidden = false;
+        videoDownload.href = videoUrl; videoDownload.hidden = false;
+        const secs = res.headers.get('X-Video-Seconds');
+        videoStatus.textContent = `Video ready${secs ? ` (${secs} s` : ' ('}${secs ? ', ' : ''}${(blob.size / 1048576).toFixed(1)} MB), made in ${Math.round((performance.now() - t0) / 1000)} s.`;
+      } catch (err) {
+        videoStatus.textContent = 'Video export failed: could not reach the server.';
+      } finally {
+        btnVideo.disabled = false;
+      }
+    });
     const emptyState = document.getElementById('demoEmpty');
     const peopleStrip = document.getElementById('peopleStrip');
     const geoMap = document.getElementById('geoMap');
@@ -165,6 +218,7 @@
     }
 
     function renderPreviews() {
+      resetVideo();  // selection changed: an exported video would no longer match
       previewsEl.innerHTML = '';
       for (const file of selectedFiles) {
         const thumb = document.createElement('div');
@@ -675,6 +729,7 @@
       if (onlinePlaces.checked) formData.append('online_places', '1');
 
       results.innerHTML = '';
+      resetVideo();
       peopleStrip.hidden = true;
       geoMap.hidden = true;
       sampleCredits.hidden = true;
@@ -732,6 +787,7 @@
               requestAnimationFrame(step);
             });
             renderSkipNote(data.skipped);
+            videoExport.hidden = false;
           };
           const showExtras = () => { renderMap(data.events); renderCredits(); results.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
           const canMorph = document.startViewTransition &&

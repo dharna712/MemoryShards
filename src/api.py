@@ -26,7 +26,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, send_file
 from flask_cors import CORS
 from PIL import Image
 
@@ -35,6 +35,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 from build_timeline import build_timeline
 import recognize_people as _recognize
 from recognize_people import recognize_people
+from timeline_video import render_timeline_video
 
 _models_ready = threading.Event()
 app = Flask(__name__)
@@ -97,7 +98,20 @@ MAX_PHOTOS_PER_REQUEST = int(os.environ.get("MS_MAX_PHOTOS", "40"))
 
 @app.post("/api/timeline")
 def timeline():
-    files = request.files.getlist("photos")
+    return _guarded(request.files.getlist("photos"), _timeline_job)
+
+
+def _save_uploads(files, tmp_path):
+    for f in files:
+        if f.filename:
+            # never trust the client's filename: keep only the base name, so "../../x" or an absolute path
+            # cannot write outside the temporary directory (path traversal)
+            name = Path(str(f.filename).replace("\\", "/")).name
+            f.save(tmp_path / (name if name not in ("", ".", "..") else "photo"))
+
+
+def _guarded(files, job):
+    """Shared upload checks and load shedding for the heavy endpoints."""
     if not files:
         return jsonify({"error": "no photos uploaded (expected multipart field 'photos')"}), 400
     if len(files) > MAX_PHOTOS_PER_REQUEST:
@@ -108,20 +122,42 @@ def timeline():
         resp.headers["Retry-After"] = "30"
         return resp
     try:
-        return _timeline_job(files)
+        return job(files)
     finally:
         _busy.release()
+
+
+@app.post("/api/video")
+def video():
+    return _guarded(request.files.getlist("photos"), _video_job)
+
+
+def _video_job(files):
+    """Rebuilds the timeline from the uploaded photos and returns it as an MP4 slideshow."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        _save_uploads(files, tmp_path)
+        online_places = request.form.get("online_places") == "1"
+        events, skipped = build_timeline(tmp_path, caption=True, online_places=online_places)
+        if not events:
+            return jsonify({"error": "No usable photos — none of the uploaded files could be read.", "skipped": skipped}), 422
+        out = tmp_path / "memoryshards_timeline.mp4"
+        try:
+            summary = render_timeline_video(events, out)
+        except Exception as exc:
+            print(f"[video] failed: {exc}")
+            return jsonify({"error": f"Video export failed: {exc}"}), 500
+        data = io.BytesIO(out.read_bytes())  # read before the temp dir is deleted
+    resp = send_file(data, mimetype="video/mp4", as_attachment=True, download_name="memoryshards_timeline.mp4")
+    resp.headers["X-Video-Seconds"] = str(summary["seconds"])
+    resp.headers["Access-Control-Expose-Headers"] = "X-Video-Seconds"
+    return resp
 
 
 def _timeline_job(files):
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir)
-        for f in files:
-            if f.filename:
-                # never trust the client's filename: keep only the base name, so "../../x" or an absolute path
-                # cannot write outside the temporary directory (path traversal)
-                name = Path(str(f.filename).replace("\\", "/")).name
-                f.save(tmp_path / (name if name not in ("", ".", "..") else "photo"))
+        _save_uploads(files, tmp_path)
 
         online_places = request.form.get("online_places") == "1"
         events, skipped = build_timeline(tmp_path, caption=True, online_places=online_places)

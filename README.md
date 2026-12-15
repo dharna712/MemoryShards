@@ -98,4 +98,5 @@ in a temporary folder and deleted after each request.
 
 ## Team
 
-Dharna Sharma, Fatima Hasan, Harsh Salunkhe. Paper (ICMCSI 2027): Dharna Sharma, Harsh Salunkhe, Rafin Uzzaman.
+- **Deep Learning project:** Harsh Salunkhe, Dharna Sharma, Fatima Hasan
+- **Cloud Computing project and research paper (ICMCSI 2027):** Harsh Salunkhe, Dharna Sharma, Rafin Uzzaman

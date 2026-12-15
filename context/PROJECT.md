@@ -14,11 +14,8 @@ short description of it, and who appears in it.
 
 ## Team
 
-- Harsh Salunkhe
-- Fatima Hasan
-- Dharna Sharma
-
-Paper authors (ICMCSI 2027): Dharna Sharma, Harsh Salunkhe, Rafin Uzzaman.
+- Deep Learning project: Harsh Salunkhe, Dharna Sharma, Fatima Hasan
+- Reused for Cloud Computing (AWS deployment) and the ICMCSI 2027 paper: Harsh Salunkhe, Dharna Sharma, Rafin Uzzaman
 
 ## Approach
 

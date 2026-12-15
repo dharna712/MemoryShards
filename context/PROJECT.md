@@ -1,82 +1,55 @@
-# MemoryShards — AI Memory Reconstruction from Fragmented Digital Data
+# MemoryShards: Reconstructing Personal Photo Timelines
 
-## Problem Statement
+## Problem
 
-Build a system that takes fragmented digital data — photos, messages, documents,
-timestamps, locations, notes — and automatically reconstructs it into a
-chronological timeline of events.
-
-Example: given hundreds of scattered photos and messages from a trip, the system
-identifies dates, locations, people, and activities, and produces something like:
+Personal photos end up scattered across phones, chats and cloud folders, often
+with their metadata stripped. MemoryShards takes a pile of photos and rebuilds
+a chronological timeline of events: when and where each event happened, a
+short description of it, and who appears in it.
 
 ```
-10 June, 10:30 AM – Reached Mumbai
-       11:15 AM – Visited Gateway of India
-        2:00 PM – Lunch at a restaurant
-        6:30 PM – Returned to hotel
+10 June, 10:30 AM  Marine Drive, Mumbai     "a view of the sea and the city"   2 people
+          2:00 PM  Colaba, Mumbai           "a plate of food on a table"       3 people
 ```
 
 ## Team
 
-- Harsh Salunkhe (PRN 66)
+- Harsh Salunkhe
 - Fatima Hasan
 - Dharna Sharma
 
+Paper authors (ICMCSI 2027): Dharna Sharma, Harsh Salunkhe, Rafin Uzzaman.
+
 ## Approach
 
-1. **Metadata extraction** — pull EXIF (timestamp, GPS) from photos; timestamp-parse
-   any text notes/messages.
-2. **Reverse geocoding** — GPS coordinates → human-readable place names.
-3. **Event clustering** — group items into discrete "events" by time + location
-   proximity (DBSCAN over a joint time/geo feature space).
-4. **Face recognition (the trained DL component)** — detect faces (MTCNN) in
-   each photo, then embed them with a face-embedding backbone (FaceNet /
-   Inception-ResNet-V1) that we fine-tune ourselves on **CelebA** (public,
-   ~200K images, ~10K labeled identities) using triplet/contrastive loss.
-   The model learns general face similarity, not specific identities, so at
-   inference time we embed every face in our own photo set and cluster those
-   embeddings (DBSCAN/agglomerative, cosine distance) to group "same person"
-   across photos — the same trick phone galleries use for People albums.
-   This is the part we actually train ourselves, not just a downloaded
-   checkpoint. Current model (v3): the same recipe extended with AgeDB
-   (one person across decades), YLFW (identity-labelled children) and
-   UTKFace children/elderly (self-supervised), with blur / low-res / JPEG /
-   low-light degradation on training pairs; people are grouped by
-   average-linkage clustering at cosine distance 0.45. Numbers and the
-   remaining weak spots are in STATUS.md.
-   Finding (Oct 2026): a correctly standardised pretrained FaceNet matches v3
-   on adults and across ages; the real gain from fine-tuning is children and
-   one shared grouping threshold (REPORT_NOTES.md, P28).
-5. **Captioning** — run each event's photo cluster through a pretrained
-   vision-language model (BLIP or CLIP) to generate a short natural-language
-   description of what's happening ("at the beach", "eating dinner"). Used
-   as-is (inference only).
-6. **Fusion** — merge time/geo event clusters, face/person clusters, captions,
-   and any parsed text notes/messages into a single ordered timeline.
-7. **Output** — render the chronological timeline (see example above).
+1. **Metadata extraction** (`extract_metadata.py`): EXIF capture time and GPS.
+2. **Place names** (`places.py`): offline reverse geocoding to the nearest town.
+3. **Event clustering** (`cluster_events.py`): DBSCAN on a joint distance
+   D = sqrt((d / 1 km)^2 + (dt / 3 h)^2), eps 1, min_samples 2. When either
+   photo of a pair has no GPS the distance uses time only. Photos with no
+   capture time become undated single-photo events.
+4. **Captioning** (`caption_events.py`): pretrained BLIP base on the first
+   photo of each event (inference only).
+5. **People** (`recognize_people.py`): MTCNN face detection, FaceNet
+   (VGGFace2 weights) with a fine-tuned embedding head (v3), grouped by
+   average-linkage clustering at cosine distance 0.45.
+6. **Timeline** (`build_timeline.py`): merges events, captions and people into
+   one ordered timeline; `timeline_video.py` renders it as an MP4 slideshow.
 
-**Privacy note:** face-clustering demo results (from our own personal photos)
-must not be published in the public report/deck/repo — real identifiable
-faces are the same privacy line as team member names. Fine to demo live in
-the evaluation; not fine to screenshot into anything pushed publicly.
+### The trained component
 
-## Data Strategy
+The face model is fine-tuned with a hardest-negative triplet loss
+(`train_face_v2.py`, notebook in `notebooks/`) on CelebA adults, AgeDB
+(same person across decades), YLFW (identity-labelled children) and UTKFace
+children and elderly, with blur, low-resolution, JPEG and low-light
+degradations. A correctly standardised pretrained FaceNet matches it on
+adults and across ages; the gain is grouping children at one shared threshold.
 
-- **Training/dev (timeline logic)**: public geotagged, timestamped photo
-  dataset (travel/trip photos with EXIF) — Wikimedia Commons, CC-licensed.
-- **Training (face recognition)**: CelebA (public, licensed, ~200K images,
-  ~10K labeled identities) — trains the face-embedding model; v2/v3 add
-  AgeDB, YLFW and UTKFace (research datasets, training/eval use only, never
-  redistributed, `data/` is gitignored).
-- **Test/demo**: our own personal photos and WhatsApp export, used purely as a
-  qualitative held-out demo (no labels needed) — shows the pipeline works on a
-  real, personal, multimodal timeline rather than just the training distribution.
+## Data
 
-## Why this project (context, not for the report)
-
-Alternatives considered and dropped: AI waste classification, network intrusion
-detection, multimodal fake info detection, drug response prediction, money-
-laundering network detection, audio deepfake detection, keystroke dynamics
-authentication, AI-generated image detection. This one was picked for being
-visually demo-able and distinct from the group's other tabular/graph/image-only
-ideas.
+- **Timeline tests:** geotagged Wikimedia Commons photos (CC-licensed),
+  synthetic labelled trips, and the SED 2012 Flickr event set.
+- **Face model:** CelebA, AgeDB, YLFW, UTKFace (research use only, never
+  redistributed; `data/` and `checkpoints/` are gitignored).
+- **Privacy:** face results on the team's own photos are shown live only,
+  never published or committed.

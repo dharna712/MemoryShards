@@ -6,18 +6,19 @@ Raw material for the written report. Every number below is a held-out measuremen
 
 Photos in, a reconstructed timeline out. Extract (EXIF time + GPS) -> reverse geocode -> cluster into events (DBSCAN over time/geo) -> caption each event (BLIP, pretrained) -> Recognize people (MTCNN face detection + a FaceNet/Inception-ResNet-V1 embedding model we fine-tuned ourselves, then average-linkage clustering on cosine distance) -> fuse into one ordered timeline, served by a Flask API behind a static site.
 
-## 2. Headline results (held-out data only)
+## 2. Headline results (held-out data, final numbers as of Dec 2026)
 
 | Measurement | Result |
 |---|---|
-| Face verification, 200 pairs from 29 unseen CelebA identities | pretrained 59% (raw pixels, mis-scaled: see P28) vs fine-tuned ~93% (v1 94.0%, v3 92.0-93.0% over three draws) |
-| Grouping 230 unseen faces, average linkage | 98.7% precision, 76% recall at the shipped 0.45 (v1 98.8% / 80% at 0.5) |
-| Held-out child identities (YLFW), precision at 0.45 | v1 ~0.1, v2 0.74, v3 0.77 |
-| Same person across decades (AgeDB), grouping precision | v1 0.82 (at 0.5) -> v3 0.96 (at 0.45) |
-| Mean over five identity-labelled sets at 0.45 | precision 0.88, recall 0.60, ARI 0.69 (v2: 0.86 / 0.54 / 0.63) |
-| Live API end-to-end suite | 10/10, run through the public tunnel |
+| Face verification, CelebA adults, 799+799 pairs | v3 92.1%, pretrained standardised 93.6%, pretrained raw input 58.3% (mis-scaled, see P28) |
+| Face verification, AgeDB cross-age, 775+775 pairs | v3 89.7%, pretrained standardised 89.8% |
+| Grouping children (YLFW, 80 identities) at 0.45 | precision 0.81 ± 0.07 over 3 seeds (best 0.885) vs 0.10 pretrained |
+| Event clustering, 1,000 synthetic trips | mean pairwise F1 0.975 |
+| Event clustering, SED 2012, 103 geotagged collections | precision 0.996, recall 0.66, F1 0.794 |
+| Time-only fallback, all 7,779 SED photos | F1 0.045 -> 0.794 |
+| End-to-end API suite | 14/14 (incl. video export), 15 Dec 2026 |
 
-Known limits to state plainly: children are much better but not solved; the same person decades apart is usually split into two people; blurred cross-age photos are the weakest case.
+Known limits to state plainly: verification is not better than a correctly scaled pretrained model; the same person decades apart is often split; long events are split; captions are not benchmarked.
 
 ## 3. Problems and solutions, in the order they happened
 
@@ -105,3 +106,15 @@ Headline (v3, best-threshold accuracy / AUC): adults 92.5% / 0.953 (pretrained 5
 **P29. Path traversal in the upload endpoint.** `f.save(tmp_path / f.filename)` used the client's filename. Reproduced (a `../../` name wrote outside the temp dir), fixed with base-name-only handling, regression test `src/test_filename_traversal.py`, pushed (commit 6196048). An earlier "path-traversal check" in the live security suite only verified the server did not crash.
 **P30. The team's first DL report had claims the code does not support:** ArcFace training, 12 h / midnight cluster splitting, visual-medoid captioning, conflicting ARI values (0.899 / 0.885 vs measured 0.856), unsourced Table 5 / Fig. 8 / Fig. 9 numbers, a missing Chapter 6 and Table 3, and wrong software versions. Corrected report: `MemoryShards_Project_Report_3` (docx + pdf, built by `report/make_dl_report.py`, figures by `src/dl_report_figs.py`).
 **P31. New measurements.** Event clustering on labelled SYNTHETIC trips (`src/evaluate_events.py`, 200 trips x 5 scenarios): mean pairwise F1 0.975 at the default 1 km / 3 h; typical day, same place on different days, same time in different places about 1.000; hard back-to-back case F1 0.875 (exact count in 52% of trips); shorter time scales separate close events better. Latency (`src/profile_latency.py`, CPU): 1.35 s per photo (BLIP caption 1.05 s = 78%, MTCNN+FaceNet 0.27 s = 20%, EXIF + geocode + clustering under 25 ms); about 7 s per photo on the 1 GB AWS t3.micro. Same-person pairs 30+ years apart matched at 0.45: baseline 26.5%, v3 32.6%.
+
+## 10. Paper revision for ICMCSI 2027 (Dec 2026)
+
+**P32. Reviewers asked for real-data event results.** Added SED 2012 (Flickr, labelled events): precision 0.996, recall 0.66 on geotagged collections; long events (festivals) are the main failure (F1 0.442). Script: `src/eval_events_sed2012.py`.
+**P33. 80% of real photos had no GPS.** Added a time-only fallback in `cluster_events.py`; F1 over all SED photos rose from 0.045 to 0.794. It was designed after seeing this data, so that gain is not an independent test.
+**P34. Identity overlap with pretraining data.** 7 of 60 AgeDB evaluation people are in VGGFace2; removing them does not change the conclusion (`src/eval_identity_overlap.py`).
+**P35. UTKFace pseudo-identities can create false negatives.** Measured at about 0.02 per batch; a leave-out-UTKFace run drops child precision 0.885 -> 0.608 (`src/eval_utk_false_negatives.py`, `src/eval_checkpoints.py`).
+**P36. Threshold chosen on test data.** A 2-fold identity split selects 0.45 and 0.475 (`src/eval_threshold_validation.py`).
+**P37. One seed is not enough.** v3 retrained with seeds 1 and 2 (`train_face_v2.py --seed`): child precision 0.81 ± 0.07, so 0.885 was the best seed.
+**P38. Missing EXIF.** `src/eval_missing_exif.py` measures F1 as time/GPS is removed from 10-50% of photos.
+**P39. Video export.** `POST /api/video` and an export button in `web/try.html` render the timeline as an MP4 slideshow (not animated).
+
